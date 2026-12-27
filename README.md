@@ -1,131 +1,94 @@
-# Roulette
+<p align="center">
+  <a href="https://roulette.nexvyn.dev">
+    <img src="assets/icon-256.png" alt="Roulette" width="104" />
+  </a>
+</p>
 
-> Every localhost, in one place.
+<h1 align="center">Roulette</h1>
 
-Roulette lives in your menu bar (the system tray on Windows) and finds every
-development server running on your machine. Each one shows its project, git
-branch, port and uptime, and you can open it, kill it, rename it, pin it or
-share it with a public link, without opening a terminal.
+<p align="center"><strong>Every localhost, in one place.</strong></p>
+<p align="center">Find, manage, and share your local development servers right from your menu bar.</p>
+<p align="center">
+    <a href="https://roulette.nexvyn.dev"><img src="https://img.shields.io/badge/Website-roulette.nexvyn.dev-18181b?style=flat-square" alt="Website" /></a>
+    <a href="https://github.com/Nexvyn/Roulette/releases/latest"><img src="https://img.shields.io/github/v/release/Nexvyn/Roulette?style=flat-square&amp;color=18181b" alt="Latest release" /></a>
+    <a href="https://github.com/Nexvyn/Roulette/releases"><img src="https://img.shields.io/github/downloads/Nexvyn/Roulette/total?style=flat-square&amp;color=18181b" alt="Downloads" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-18181b?style=flat-square" alt="MIT License" /></a>
+  </p>
 
-**Website:** [roulette.nexvyn.dev](https://roulette.nexvyn.dev)
+Roulette automatically discovers the development servers running on your machine. See the project, Git branch, port, uptime and memory behind each server, without switching between terminal windows.
 
-## Apps
+Free and open source for macOS, Windows, and Linux.
 
-| App | Stack | Location | Status |
-|-----|-------|----------|--------|
-| **Tauri** | Tauri 2 + Rust + React + TypeScript | `apps/tauri/` | **The Roulette app.** Built, released and maintained. |
-| Electron | Electron + React + TypeScript | `apps/electron/` | The first version. Kept for reference, not built or released. |
-| Website | Next.js + React + Tailwind CSS | `apps/website/` | [roulette.nexvyn.dev](https://roulette.nexvyn.dev) |
+## Download
 
-### Why there are two apps
+Get the latest release from [the website](https://roulette.nexvyn.dev) or [GitHub Releases](https://github.com/Nexvyn/Roulette/releases/latest).
 
-Roulette started as an Electron app, the first desktop app I built. Electron
-bundles a whole copy of Chromium, so its installer came out at around 150 MB.
-I rebuilt the app in Tauri, which uses the system's own webview and a Rust
-backend, and the installer dropped to a few megabytes with the same features.
-
-From here on, **only the Tauri app is built, released and maintained**.
-Downloads on the website and on GitHub Releases are Tauri builds. The Electron
-app stays in `apps/electron/` as it was, so you can see where Roulette started,
-but it gets no new features or releases.
+| Platform | Installer |
+| --- | --- |
+| macOS (Apple Silicon and Intel) | `.dmg` |
+| Windows (x64) | `.exe` or `.msi` |
+| Linux (x64) | `.AppImage`, `.deb`, or `.rpm` |
 
 ## Features
 
-- Finds running dev servers on macOS (`lsof`), Windows (`netstat`) and Linux (`ss`)
-- Shows the project folder, git branch, port, uptime and memory, with the framework's logo on each row
-- Open in the browser, stop or restart a server, copy the URL or port. Stop ends the whole server, including the package manager that started it
-- Warns when a server uses too much memory or keeps growing: amber memory, a dot on the tray icon and one notification (limit in Settings, snooze for an hour)
-- Details for each server: folder, command, branch, processes, and 10 minutes of memory and CPU
-- Clean up: tick the servers to stop, with idle ones and ones whose folder is gone ticked for you. Databases are never ticked for you. Forgotten servers can also be reported or stopped on their own (Settings)
-- Links a server to the Claude Code or Codex session, Conductor workspace or Pane terminal that started it, and (optional) to the branch's pull request through the GitHub CLI
-- Opens a server's folder in VS Code
-- A memory bar splits the machine's RAM into servers, other apps and free
-- `roulette list` and `roulette list --json` in a terminal, for scripts and coding agents (install it from Settings)
-- Opens with a global shortcut: Ctrl Alt P, or ⌥⌘P on macOS
-- Picks up Docker containers that publish a port, showing the container name, image and compose project. Stop runs `docker stop` on that container only
-- Rename and pin servers; both are kept across restarts. A name belongs to its port and project, so another project on the same port starts with its own name
-- Share any server through a Cloudflare Quick Tunnel: a public `trycloudflare.com` link, no account needed (uses your own `cloudflared`)
-  - Links can expire on their own after 1 or 4 hours (Settings), and the row shows the time left
-  - Stop Sharing ends the link at once and leaves the server running. Every share gets a new random address
-- Search with `/`, move with the arrow keys, open with `Enter`, kill with `Backspace`
-- Settings: launch at login, shortcut, notifications, sort order, rescan interval, memory limit, forgotten servers, link expiry, integrations, diagnostics
-- Updates itself: when a new version is out, the panel offers **Restart to update** (on Linux this works for the AppImage; `.deb` and `.rpm` installs get a download link)
-- Follows the system light or dark theme
-- The panel opens next to the tray icon and closes when you click outside it
-- On macOS it stays in the menu bar only, with no Dock icon
+- **Discover servers automatically.** See every local server, its project, framework, Git branch, port, uptime, and memory usage.
+- **Manage servers in one place.** Open, restart, stop, rename, pin, or copy a server's address. Stop ends its process tree instead of just the listening port.
+- **Keep resource usage in check.** View per-server CPU and memory history, receive memory warnings, and clean up idle or forgotten servers with safeguards for databases.
+- **Share a localhost URL.** Create temporary public links with Cloudflare Quick Tunnels using your own `cloudflared`, without an account. Set links to expire or stop sharing at any time.
+- **Work with your existing tools.** Discover Docker containers, open project folders in VS Code, and connect servers to Claude Code, Codex, Conductor, Pane, or GitHub pull requests where available.
+- **Stay in your workflow.** Use the menu bar or system tray, keyboard navigation, light and dark themes, and a global shortcut. Roulette can update itself when a new version is released.
+
+## Command line
+
+Install the CLI from Settings to list running servers in your terminal or scripts:
+
+```bash
+roulette list
+roulette list --json
+```
 
 ## Development
 
-Every app uses **pnpm**.
-
-### Tauri (requires the Rust toolchain)
+The maintained desktop app lives in `apps/tauri`. Install [pnpm](https://pnpm.io/installation) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```bash
-cd apps/tauri
+git clone https://github.com/Nexvyn/Roulette.git
+cd Roulette/apps/tauri
 pnpm install
 pnpm tauri dev
 ```
 
-### Website
+Build the desktop app locally:
 
 ```bash
-cd apps/website
-pnpm install
-pnpm dev
-```
-
-### Electron (first version, not maintained)
-
-```bash
-cd apps/electron
-pnpm install
-pnpm dev
-```
-
-## Building
-
-Only the Tauri app is built for release:
-
-```bash
-cd apps/tauri
 pnpm tauri build
 ```
 
-Installers land in `apps/tauri/src-tauri/target/release/bundle/`. A macOS build has to be made on a Mac.
+Installers are written to `apps/tauri/src-tauri/target/release/bundle/`. macOS installers must be built on a Mac.
 
-### Releases
+The original Electron implementation remains in `apps/electron` for reference; the Tauri app is the maintained release.
 
-The **Release** workflow (`.github/workflows/release.yml`) builds the Tauri app on GitHub for
-macOS (one universal build for Apple Silicon and Intel), Windows and Linux, and attaches the
-installers to a draft GitHub Release. It runs when you push a version tag:
+<details>
+  <summary>Maintainer notes</summary>
 
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
+The [release workflow](.github/workflows/release.yml) builds installers for macOS, Windows, and Linux when a version tag is pushed or when run manually. It creates a draft GitHub release for review before publication.
 
-You can also start it by hand from the repository's **Actions** tab. Check the draft release,
-then publish it. Before tagging, bump the version in `apps/tauri/package.json`,
-`apps/tauri/src-tauri/tauri.conf.json` and `apps/tauri/src-tauri/Cargo.toml`.
+Before tagging a release, update the version in `apps/tauri/package.json`, `apps/tauri/src-tauri/tauri.conf.json`, and `apps/tauri/src-tauri/Cargo.toml`.
 
-### Updates
+Signed automatic updates use `latest.json` and the existing Tauri signing key. Configure `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` as GitHub Actions secrets, and keep the private key backed up securely. Preserve the matching public key in `tauri.conf.json`; do not replace the signing key for existing installations.
 
-Installed copies check `latest.json` on the newest published release, 20 seconds after launch
-and then once a day. Updates are signed, so the workflow needs the signing key once:
+Updates become available when a release is published. Linux AppImage installations support automatic updates; Debian and RPM installations link to the new download.
 
-```bash
-cd apps/tauri
-pnpm tauri signer generate -w ~/.tauri/roulette.key
-gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/roulette.key
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-```
+</details>
 
-Put the public key (`~/.tauri/roulette.key.pub`) in `plugins.updater.pubkey` in `tauri.conf.json`,
-and keep the private key safe: without it, installed copies can't be updated again. With the
-secret set, the workflow signs every build and adds `latest.json` to the release; without it,
-releases still build, just without updates. An update reaches people once its release is
-published, not while it is a draft.
+## Contributing
+
+Contributions and feedback are welcome. See the [contributing guide](CONTRIBUTING.md), [changelog](CHANGELOG.md), or [open an issue](https://github.com/Nexvyn/Roulette/issues).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE).
+
+<p align="center">
+  <a href="https://nexvyn.dev">Nexvyn</a> · <a href="https://x.com/nexvyn">X</a>
+</p>

@@ -34,8 +34,6 @@ body {
 
 button { font: inherit; }
 
-/* The window can be taller than the panel for a moment (see ui/windowFit.ts); the panel hangs from
-   the edge facing the tray so those resizes happen in transparent space. */
 .shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
 .shell.at-bottom { justify-content: flex-end; }
 .shell > .sp-panel { flex: none; }

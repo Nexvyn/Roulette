@@ -13,7 +13,6 @@ Usage:
 
 Run roulette with no arguments to open the app.";
 
-/// Handles a command-line call and returns its exit code, or None to start the app as usual.
 pub fn run(args: &[String]) -> Option<i32> {
     let first = args.first()?.as_str();
     if first.starts_with('-') && !["--version", "-V", "--help", "-h"].contains(&first) {
@@ -129,7 +128,6 @@ fn table(entries: &[PortEntry]) -> String {
     std::iter::once(&head).chain(rows.iter()).map(line).collect()
 }
 
-/// Puts the `roulette` command on the PATH, pointing at this copy of the app.
 pub fn install() -> Result<String, String> {
     let exe = std::env::var("APPIMAGE").ok().map(std::path::PathBuf::from).or_else(|| std::env::current_exe().ok()).ok_or("Couldn't find the app.")?;
     #[cfg(target_os = "windows")]
@@ -166,8 +164,6 @@ pub fn install() -> Result<String, String> {
     }
 }
 
-/// The release build on Windows has no console of its own, so a call from a terminal borrows the
-/// terminal's. Output that is already piped somewhere is left alone.
 #[cfg(target_os = "windows")]
 fn attach_console() {
     #[link(name = "kernel32")]

@@ -84,7 +84,6 @@ impl Monitor {
         Self { procs: Procs::new(), tracks: HashMap::new(), keys: HashMap::new(), launches: HashMap::new() }
     }
 
-    /// CPU use is measured between two refreshes, so a one-off scan takes a first reading early.
     pub fn prime(&mut self) {
         self.procs.refresh();
     }
@@ -228,7 +227,6 @@ impl Monitor {
         notices
     }
 
-    /// Conductor and Pane leave these in every command they start.
     fn workspace(&self, chain: &[u32]) -> Option<Workspace> {
         if let (Some(pane), Some(path)) = (self.procs.env_var(chain, "PANE_SESSION_ID"), self.procs.env_var(chain, "PANE_WORKSPACE_PATH")) {
             let panel = self.procs.env_var(chain, "PANE_PANEL_ID").map(|p| format!("&panel={}", encode(&p))).unwrap_or_default();
@@ -245,7 +243,6 @@ impl Monitor {
         for e in entries.iter().filter(|e| e.live.memory_bytes.is_some()) {
             pids.extend(self.procs.tree(e.live.root_pid));
         }
-        // RAM held right now, so servers, other apps and free add up to the machine's memory.
         let servers = pids.iter().filter_map(|p| self.procs.node(*p)).map(|n| n.resident).sum::<u64>().min(used);
         SystemMemory { used, total, servers }
     }

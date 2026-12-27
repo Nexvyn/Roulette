@@ -35,8 +35,8 @@ import "./panel.css";
 
 export interface Backend {
   scan(): void;
-  kill(port: number, pid: number): void;
-  stopMany(ports: number[]): void;
+  kill(port: number, pid: number): Promise<void>;
+  stopMany(ports: number[]): Promise<void>;
   restart(port: number): Promise<void>;
   snooze(port: number): void;
   openLink(url: string): void;
@@ -57,7 +57,7 @@ export interface Backend {
 
 export const IS_MAC = /Mac/i.test(navigator.userAgent);
 const APP_NAME = "Roulette";
-const APP_VERSION = "0.1.2";
+const APP_VERSION = "0.1.3";
 
 const ease = [0.23, 1, 0.32, 1] as const;
 const easeInOut = [0.645, 0.045, 0.355, 1] as const;
@@ -65,6 +65,9 @@ const exitT = { duration: 0.12, ease: [0.55, 0, 1, 0.45] } as const;
 const hover = { duration: 0.1, ease: [0.23, 1, 0.32, 1] } as const;
 const glide = { type: "spring", duration: 0.3, bounce: 0 } as const;
 const swap = { type: "spring", duration: 0.35, bounce: 0 } as const;
+const slide = { duration: 0.22, ease: easeInOut } as const;
+const leadT = { duration: 0.15, ease } as const;
+const NOTICE_MS = 5000;
 
 const MENU_H = 320;
 const SHORTCUT = IS_MAC ? "⌥⌘P" : "Ctrl Alt P";
@@ -90,7 +93,6 @@ function Kbd({ children }: { children: string }) {
   return (
     <kbd className="sp-kbd">
       {children === "/" ? (
-        // The "/" glyph sits low and off to one side in most fonts, so it's drawn as a centred stroke.
         <svg width="6" height="10" viewBox="0 0 6 10" aria-label="/">
           <path d="M5 1 1 9" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" fill="none" />
         </svg>
@@ -161,7 +163,7 @@ function reasonText(e: PortEntry) {
 
 function alertText(e: PortEntry, settings: AppSettings) {
   if (e.attention === "memory") return `Using ${formatBytes(e.memoryBytes)}, over your ${settings.memoryAlertGb} GB limit`;
-  if (e.attention === "growing") return "Grew by more than 500 MB in 10 minutes";
+  if (e.attention === "growing") return "Grew 500 MB or more in 10 min";
   return null;
 }
 
@@ -311,8 +313,6 @@ function Row({
     done.current = true;
     onRename(value);
   };
-  /* A click on the name waits a moment, since it may be the first half of the double-click that
-     renames; a click anywhere else opens the details at once. */
   const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(clickTimer.current), []);
   const click = (e: React.MouseEvent) => {
@@ -322,13 +322,35 @@ function Row({
     else onOpen();
   };
   const reason = cleaning ? reasonText(entry) : null;
+  const actionsOn = selected && !cleaning && !terminating;
+  const subKey = restarting ? "restart" : terminating ? "stop" : reason ? "reason" : entry.container ? "container" : entry.branch ? "branch" : "process";
+  const subLine = restarting || terminating ? (
+    <>
+      <span className="sp-pulse" />
+      <span className="sp-truncate">{restarting ? "Restarting…" : "Stopping…"}</span>
+    </>
+  ) : reason ? (
+    <span className="sp-truncate">{reason}</span>
+  ) : entry.container ? (
+    <>
+      <I icon={ContainerIcon} size={11} />
+      <span className="sp-truncate">{entry.container.project ? `${entry.container.project} · ${entry.container.image}` : entry.container.image}</span>
+    </>
+  ) : entry.branch ? (
+    <>
+      <I icon={GitBranchIcon} size={11} />
+      <span className="sp-truncate">{entry.branch}</span>
+    </>
+  ) : (
+    <span className="sp-truncate">{entry.processName}</span>
+  );
   return (
     <motion.div
       layout="position"
       initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: terminating ? 0.45 : restarting ? 0.6 : 1, height: "auto", x: terminating ? 8 : 0 }}
-      exit={{ opacity: 0, height: 0, x: 16, transition: { duration: 0.18, ease: easeInOut } }}
-      transition={{ duration: 0.16, ease, layout: { duration: 0.28, ease: easeInOut } }}
+      animate={{ opacity: terminating ? 0.55 : restarting ? 0.6 : 1, height: "auto" }}
+      exit={{ opacity: 0, height: 0, transition: { duration: 0.18, ease: easeInOut } }}
+      transition={{ duration: 0.16, ease, layout: slide }}
       className="sp-row-wrap"
     >
       <div
@@ -340,15 +362,27 @@ function Row({
         role={cleaning ? "checkbox" : undefined}
         aria-checked={cleaning ? checked : undefined}
       >
-        {cleaning ? (
-          <span className={`sp-check ${checked ? "is-on" : ""}`} aria-hidden>
+        <span className="sp-lead">
+          <motion.span
+            aria-hidden={cleaning}
+            initial={false}
+            animate={{ opacity: cleaning ? 0 : 1, scale: cleaning ? 0.8 : 1 }}
+            transition={leadT}
+          >
+            <RuntimeTile entry={entry} />
+          </motion.span>
+          <motion.span
+            aria-hidden
+            initial={false}
+            animate={{ opacity: cleaning ? 1 : 0, scale: cleaning ? 1 : 0.8 }}
+            transition={leadT}
+            className={`sp-check ${checked ? "is-on" : ""}`}
+          >
             <svg viewBox="0 0 12 12" width="10" height="10">
-              <path d="M2.5 6.2 5 8.6l4.6-5.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              <path pathLength={1} className="sp-tick" d="M2.5 6.2 5 8.6l4.6-5.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-          </span>
-        ) : (
-          <RuntimeTile entry={entry} />
-        )}
+          </motion.span>
+        </span>
 
         <div className="sp-row-main">
           <div className="sp-row-title">
@@ -382,37 +416,39 @@ function Row({
                 {entry.projectName}
               </span>
             )}
-            {entry.pinned && !editing ? <I icon={StarIcon} size={11} stroke={2} className="sp-pin-star is-filled" /> : null}
+            <AnimatePresence initial={false}>
+              {entry.pinned && !editing ? (
+                <motion.span
+                  key="pin"
+                  initial={{ opacity: 0, scale: 0.5 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.5 }}
+                  transition={{ duration: 0.16, ease }}
+                  className="sp-pin-wrap"
+                >
+                  <I icon={StarIcon} size={11} stroke={2} className="sp-pin-star is-filled" />
+                </motion.span>
+              ) : null}
+            </AnimatePresence>
           </div>
-          {restarting ? (
-            <div className="sp-row-sub">
-              <span className="sp-pulse" />
-              <span className="sp-truncate">Restarting…</span>
-            </div>
-          ) : reason ? (
-            <div className={`sp-row-sub ${entry.cleanup ? "is-reason" : ""}`}>
-              <span className="sp-truncate">{reason}</span>
-            </div>
-          ) : entry.container ? (
-            <div className="sp-row-sub" title={`Container ${entry.container.id}`}>
-              <I icon={ContainerIcon} size={11} />
-              <span className="sp-truncate">{entry.container.project ? `${entry.container.project} · ${entry.container.image}` : entry.container.image}</span>
-            </div>
-          ) : entry.branch ? (
-            <div className="sp-row-sub">
-              <I icon={GitBranchIcon} size={11} />
-              <span className="sp-truncate">{entry.branch}</span>
-            </div>
-          ) : (
-            <div className="sp-row-sub">
-              <span className="sp-truncate">{entry.processName}</span>
-            </div>
-          )}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.div
+              key={subKey}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4, transition: exitT }}
+              transition={{ duration: 0.18, ease }}
+              className={`sp-row-sub ${subKey === "reason" && entry.cleanup ? "is-reason" : ""}`}
+              title={subKey === "container" ? `Container ${entry.container!.id}` : undefined}
+            >
+              {subLine}
+            </motion.div>
+          </AnimatePresence>
           <TunnelLine tunnel={tunnel} copied={copied} onCopy={onCopyLink} />
         </div>
 
         <div className="sp-row-side">
-          <motion.div initial={false} animate={{ opacity: selected && !cleaning ? 0 : 1 }} transition={{ duration: 0.15, ease }} className="sp-row-meta">
+          <motion.div initial={false} animate={{ opacity: actionsOn ? 0 : 1 }} transition={{ duration: 0.15, ease }} className="sp-row-meta">
             <span className="sp-port">{entry.port}</span>
             <span className="sp-uptime">
               {entry.memoryBytes !== null ? (
@@ -426,9 +462,10 @@ function Row({
           </motion.div>
           <motion.div
             initial={false}
-            animate={{ opacity: selected && !cleaning ? 1 : 0, x: selected && !cleaning ? 0 : 4 }}
+            animate={{ opacity: actionsOn ? 1 : 0, x: actionsOn ? 0 : 4 }}
             transition={{ duration: 0.15, ease }}
-            className={`sp-row-actions ${selected && !cleaning ? "" : "is-hidden"}`}
+            className={`sp-row-actions ${actionsOn ? "" : "is-hidden"}`}
+            inert={!actionsOn}
           >
             <Tool label={entry.pinned ? "Unpin" : "Pin to top"} onClick={() => backend.pin(entry.port, !entry.pinned)} icon={entry.pinned ? PinOffIcon : PinIcon} tone={entry.pinned ? "star" : undefined} />
             <Tool
@@ -661,7 +698,7 @@ function DetailView({
       {alert ? (
         <div className="sp-alert" role="status">
           <I icon={Alert02Icon} size={13} />
-          <span className="sp-alert-text">{alert}</span>
+          <span className="sp-alert-text sp-truncate">{alert}</span>
           <button type="button" className="sp-alert-btn" onClick={() => backend.snooze(entry.port)}>
             Snooze 1h
           </button>
@@ -769,6 +806,38 @@ function MemoryBar({ memory }: { memory: SystemMemory }) {
         </span>
       </div>
     </div>
+  );
+}
+
+const rollVariants = {
+  initial: (d: number) => ({ opacity: 0, y: 6 * d }),
+  animate: { opacity: 1, y: 0 },
+  exit: (d: number) => ({ opacity: 0, y: -6 * d }),
+};
+
+function RollCount({ value }: { value: number }) {
+  const last = useRef(value);
+  const dir = value >= last.current ? 1 : -1;
+  useEffect(() => {
+    last.current = value;
+  }, [value]);
+  return (
+    <span className="sp-roll">
+      <AnimatePresence mode="popLayout" initial={false} custom={dir}>
+        <motion.span
+          key={value}
+          custom={dir}
+          variants={rollVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          transition={{ duration: 0.18, ease }}
+          className="sp-roll-digit"
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
   );
 }
 
@@ -881,6 +950,9 @@ export function Panel({
   const [note, setNote] = useState<string | null>(null);
   const [spin, setSpin] = useState(0);
   const search = useRef<HTMLInputElement>(null);
+  const lastUpdate = useRef(update);
+  if (update) lastUpdate.current = update;
+  const shownUpdate = update ?? lastUpdate.current;
   const viaKeys = useRef(false);
   const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -895,18 +967,40 @@ export function Panel({
     clearTimeout(noteTimer.current);
     noteTimer.current = setTimeout(() => setNote(null), 1600);
   };
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  const [noticeHover, setNoticeHover] = useState(false);
+  const noticeId = useRef(0);
+  const noticeLeft = useRef(NOTICE_MS);
+  useEffect(() => {
+    noticeLeft.current = NOTICE_MS;
+  }, [notice?.id]);
+  useEffect(() => {
+    if (!notice || noticeHover) return;
+    const started = Date.now();
+    const timer = setTimeout(() => setNotice(null), noticeLeft.current);
+    return () => {
+      clearTimeout(timer);
+      noticeLeft.current -= Date.now() - started;
+    };
+  }, [notice, noticeHover]);
+  const fail = (e: unknown) => setNotice({ id: ++noticeId.current, text: String(e) });
+  const dismissNotice = () => {
+    setNotice(null);
+    setNoticeHover(false);
+  };
   const kill = (entry: PortEntry) => {
+    if (entry.status === "terminating") return;
     if (isDocker(entry) && !entry.container) say("Held by Docker itself");
-    else backend.kill(entry.port, entry.pid);
+    else backend.kill(entry.port, entry.pid).catch(fail);
   };
   const openEditor = (entry: PortEntry) => {
     if (!entry.cwd) return;
     say("Opening in VS Code");
-    backend.openInEditor(entry.cwd).catch((e) => say(String(e)));
+    backend.openInEditor(entry.cwd).catch(fail);
   };
   const restart = (port: number) => {
     say(`Restarting :${port}`);
-    backend.restart(port).catch((e) => say(String(e)));
+    backend.restart(port).catch(fail);
   };
   const selectable = (e: PortEntry) => !isDocker(e) || e.container !== null;
   const startCleaning = () => {
@@ -924,7 +1018,7 @@ export function Panel({
   const stopCleaned = () => {
     if (!cleaning?.size) return;
     const ports = [...cleaning].filter((p) => state.entries.some((e) => e.port === p));
-    backend.stopMany(ports);
+    backend.stopMany(ports).catch(fail);
     say(`Stopping ${ports.length} ${ports.length === 1 ? "server" : "servers"}`);
     setCleaning(null);
   };
@@ -1066,12 +1160,10 @@ export function Panel({
     };
   }, [menu]);
 
-  /* The selection highlight lives on the list, not inside a row, so nothing clips it while it
-     glides. offsetTop ignores the reorder transform, and a ResizeObserver keeps it in step while a
-     row's link line opens or closes. */
   const listRef = useRef<HTMLDivElement>(null);
   const rowEls = useRef(new Map<number, HTMLDivElement>());
-  const [hl, setHl] = useState({ y: 0, h: 48, on: false, snap: true });
+  const [hl, setHl] = useState({ y: 0, h: 48, on: false, snap: true, moved: false });
+  const lastSel = useRef<number | null>(null);
   const [settled, setSettled] = useState(0);
   const layoutKey = ordered.map((s) => `${s.port}:${s.tunnel?.status ?? ""}`).join(",");
   useLayoutEffect(() => {
@@ -1081,15 +1173,18 @@ export function Panel({
       setHl((h) => (h.on ? { ...h, on: false } : h));
       return;
     }
-    const measure = () => {
+    const moved = lastSel.current === sel;
+    lastSel.current = sel;
+    const measure = (resized: boolean) => {
       let y = 0;
       for (let n: HTMLElement | null = el; n && n !== list; n = n.offsetParent as HTMLElement | null) y += n.offsetTop;
       const h = el.offsetHeight;
-      setHl((prev) => (prev.on && prev.y === y && prev.h === h ? prev : { y, h, on: true, snap: !prev.on }));
+      setHl((prev) => (prev.on && prev.y === y && prev.h === h ? prev : { y, h, on: true, snap: !prev.on || resized, moved }));
     };
-    measure();
-    const ro = new ResizeObserver(measure);
+    measure(false);
+    const ro = new ResizeObserver(() => measure(true));
     ro.observe(el);
+    ro.observe(list);
     return () => ro.disconnect();
   }, [sel, layoutKey, settled]);
 
@@ -1100,9 +1195,6 @@ export function Panel({
     setSel(entry.port);
     const r = panelRef.current!.getBoundingClientRect();
     const y = e.clientY - r.top + 4;
-    /* The menu stays inside the panel, the way a native menu shifts to stay on screen: below the
-       pointer if it fits, else above it, else shifted to fit (and scrolling only if the panel is
-       shorter than the menu). The panel never grows for it, so nothing behind it moves. */
     const room = r.height - EDGE * 2;
     const h = Math.min(MENU_H, room);
     let top = y;
@@ -1132,9 +1224,6 @@ export function Panel({
     if (a === "kill") kill(entry);
   };
 
-  /* Swapping between the list and the settings: the body's height eases from one view to the other
-     (ease-in-out, since it's already on screen) and the window follows frame by frame. Outside a swap
-     the body tracks its content instantly, so rows and link lines keep their own animations. */
   const bodyInner = useRef<HTMLDivElement>(null);
   const [bodyH, setBodyH] = useState<number | "auto">("auto");
   useLayoutEffect(() => {
@@ -1148,8 +1237,6 @@ export function Panel({
   }, []);
   const switchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(switchTimer.current), []);
-  /* Settings opens inside the space the list already takes, so the panel (and the window around it)
-     keeps its size; the settings scroll if they need more room. Only a very short list grows to fit. */
   const [settingsH, setSettingsH] = useState(SETTINGS_MIN);
   function showView(next: "list" | "settings" | "detail", viaKey = false) {
     if (next !== "list" && view === "list") setSettingsH(Math.max(SETTINGS_MIN, bodyInner.current?.offsetHeight ?? 0));
@@ -1171,9 +1258,23 @@ export function Panel({
     }
   }
 
+  const section = (key: string, label: string) => (
+    <motion.div
+      key={key}
+      layout="position"
+      initial={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0 }}
+      animate={{ opacity: 1, height: "auto", paddingTop: 12, paddingBottom: 4 }}
+      exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, transition: { duration: 0.18, ease: easeInOut } }}
+      transition={{ duration: 0.16, ease, layout: slide }}
+      className="sp-section"
+    >
+      {label}
+    </motion.div>
+  );
+
   const row = (entry: PortEntry) => (
     <Row
-      key={entry.id}
+      key={entry.port}
       entry={entry}
       backend={backend}
       selected={sel === entry.port && editing !== entry.port}
@@ -1210,7 +1311,6 @@ export function Panel({
   const showInstall = missingCloudflared.length > 0 && !sheetClosed;
   const closeInstall = () => {
     setSheetClosed(true);
-    // clears the red line on the row, so the next Share tries again
     missingCloudflared.forEach((e) => backend.stopTunnel(e.port));
   };
 
@@ -1246,7 +1346,7 @@ export function Panel({
                 role={note ? "status" : undefined}
               >
                 {note ??
-                  (view === "settings" ? "Settings" : view === "detail" ? "Details" : cleaning ? `${cleaning.size} selected` : `${state.entries.length} running`)}
+                  (view === "settings" ? "Settings" : view === "detail" ? "Details" : cleaning ? `${cleaning.size} selected` : <><RollCount value={state.entries.length} /> running</>)}
               </motion.span>
             </AnimatePresence>
           </span>
@@ -1337,17 +1437,21 @@ export function Panel({
               </motion.div>
             ) : (
               <motion.div key="list" initial={viewIn(-1)} animate={instant ? viewNow : viewShown} exit={instant ? viewGone : viewOut(-1)} transition={viewT}>
-      {update ? (
-        <motion.div className="sp-update" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15, ease }}>
-          <I icon={RefreshIcon} size={13} />
-          <span className="sp-truncate">
-            {APP_NAME} {update.version} is available
-          </span>
-          <button type="button" className="sp-update-btn" disabled={update.installing} onClick={() => backend.installUpdate()}>
-            {update.manual ? "Download" : update.installing ? "Updating…" : "Restart to update"}
-          </button>
-        </motion.div>
-      ) : null}
+      <div className={`sp-expand ${update ? "is-open" : ""}`} aria-hidden={!update} inert={!update}>
+        <div className="sp-expand-inner">
+          {shownUpdate ? (
+            <div className="sp-update">
+              <I icon={RefreshIcon} size={13} />
+              <span className="sp-truncate">
+                {APP_NAME} {shownUpdate.version} is available
+              </span>
+              <button type="button" className="sp-update-btn" disabled={shownUpdate.installing} onClick={() => backend.installUpdate()}>
+                {shownUpdate.manual ? "Download" : shownUpdate.installing ? "Updating…" : "Restart to update"}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
       <div className="sp-search-wrap">
         <label className="sp-search">
           <I icon={Search01Icon} size={14} className="sp-ter" />
@@ -1377,7 +1481,7 @@ export function Panel({
           transition={
             hl.snap || viaKeys.current
               ? { y: { duration: 0 }, height: { duration: 0 }, opacity: { duration: viaKeys.current ? 0 : 0.08 } }
-              : { y: hover, height: hover, opacity: { duration: 0.08 } }
+              : { y: hl.moved ? slide : hover, height: hover, opacity: { duration: 0.08 } }
           }
         />
         {error ? (
@@ -1399,12 +1503,10 @@ export function Panel({
           <div className="sp-nomatch">No server matches “{query}”.</div>
         ) : (
           <>
-            {pinned.length ? <div className="sp-section">Pinned</div> : null}
             <AnimatePresence initial={false} onExitComplete={() => setSettled((n) => n + 1)}>
+              {section("section-top", pinned.length ? "Pinned" : "All servers")}
               {pinned.map(row)}
-            </AnimatePresence>
-            {running.length ? <div className="sp-section">{pinned.length ? "Running" : "All servers"}</div> : null}
-            <AnimatePresence initial={false} onExitComplete={() => setSettled((n) => n + 1)}>
+              {pinned.length && running.length ? section("section-running", "Running") : null}
               {running.map(row)}
             </AnimatePresence>
           </>
@@ -1429,7 +1531,13 @@ export function Panel({
         </div>
       </div>
 
-      {state.memory && state.entries.length > 0 && !cleaning ? <MemoryBar memory={state.memory} /> : null}
+      {state.memory ? (
+        <div className={`sp-expand ${state.entries.length > 0 && !cleaning ? "is-open" : ""}`} aria-hidden={!!cleaning}>
+          <div className="sp-expand-inner">
+            <MemoryBar memory={state.memory} />
+          </div>
+        </div>
+      ) : null}
 
       <div className={`sp-expand ${settings.showDiagnostics ? "is-open" : ""}`} aria-hidden={!settings.showDiagnostics}>
         <div className="sp-expand-inner">
@@ -1466,6 +1574,28 @@ export function Panel({
           </AnimatePresence>
         </div>
       </motion.div>
+
+      <AnimatePresence>
+        {notice ? (
+          <motion.div
+            key={notice.id}
+            role="alert"
+            className="sp-notice"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, transition: exitT }}
+            transition={{ duration: 0.2, ease }}
+            onMouseEnter={() => setNoticeHover(true)}
+            onMouseLeave={() => setNoticeHover(false)}
+          >
+            <I icon={Alert02Icon} size={13} className="sp-notice-icon" />
+            <span className="sp-notice-text">{notice.text}</span>
+            <button type="button" className="sp-notice-close" aria-label="Dismiss" onClick={dismissNotice}>
+              <I icon={Cancel01Icon} size={11} />
+            </button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <AnimatePresence>{showInstall ? <InstallSheet key="install" onCopy={(t) => backend.copy(t)} onClose={closeInstall} /> : null}</AnimatePresence>
 

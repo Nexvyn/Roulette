@@ -10,7 +10,7 @@ const HEIGHT = 404;
 
 const POINTS = (mac: boolean) => [
   { icon: ComputerIcon, title: mac ? "Lives in your menu bar" : "Lives in your system tray", text: "Click its icon any time to see what is running." },
-  { icon: Cancel01Icon, title: "Stop any server", text: "One click on a row, or ⌫ on the selected one." },
+  { icon: Cancel01Icon, title: "Stop any server", text: "Press ✕ on a row, or ⌫ on the selected one." },
   { icon: Globe02Icon, title: "Share a public link", text: "Through a Cloudflare Tunnel, with no account." },
 ];
 
@@ -19,9 +19,9 @@ export function Onboarding({ onDone, resize }: { onDone: () => void; resize: (he
   useEffect(() => resize(HEIGHT), [resize]);
 
   const item = (i: number) => ({
-    initial: reduce ? false : { opacity: 0, y: 8, filter: "blur(3px)" },
-    animate: { opacity: 1, y: 0, filter: "blur(0px)" },
-    transition: { duration: 0.4, ease, delay: 0.06 + i * 0.07 },
+    initial: reduce ? false : { opacity: 0, y: 8 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.22, ease, delay: 0.06 + i * 0.04 },
   });
 
   return (

@@ -1,5 +1,3 @@
-// What each server runs, shown as its logo in place of a status dot. The logos come from
-// runeicons-brands (each keeps its own licence; see the package's NOTICE.md).
 import angular from "runeicons-brands/svg/angular.svg";
 import astro from "runeicons-brands/svg/astro.svg";
 import bun from "runeicons-brands/svg/bun.svg";

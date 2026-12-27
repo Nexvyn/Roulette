@@ -80,8 +80,6 @@ impl Procs {
                     ppid: p.parent().map(|x| x.as_u32()),
                     name: normalize(&p.name().to_string_lossy()),
                     cmd,
-                    // Windows trims the working set of idle processes to almost nothing, so its
-                    // figure says little about what a server costs; private bytes do.
                     memory: if cfg!(windows) { p.virtual_memory() } else { p.memory() },
                     resident: p.memory(),
                     cpu: p.cpu_usage(),
@@ -92,8 +90,6 @@ impl Procs {
         self.kids = children_of(&self.nodes);
     }
 
-    /// Reads command lines, environments and folders, which are slow to read, only for the
-    /// processes that need them.
     pub fn load_details(&mut self, pids: &[u32]) {
         let wanted: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
         if wanted.is_empty() {
@@ -185,15 +181,12 @@ impl Procs {
         })
     }
 
-    /// Bytes in use by everything, and the machine's total.
     pub fn memory(&self) -> (u64, u64) {
         let total = self.sys.total_memory();
         (total.saturating_sub(self.sys.available_memory()), total)
     }
 }
 
-/// Which of these processes are still running.
-#[cfg_attr(windows, allow(dead_code))]
 pub fn alive(pids: &[u32]) -> Vec<u32> {
     let wanted: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
     let mut sys = System::new();
@@ -217,7 +210,6 @@ fn parent_of(nodes: &HashMap<u32, Node>, pid: u32) -> Option<u32> {
     if ppid == pid {
         return None;
     }
-    // Windows hands out a dead parent's pid again, so a "parent" that started later is someone else.
     let parent = nodes.get(&ppid)?;
     (parent.start <= node.start).then_some(ppid)
 }
@@ -242,10 +234,6 @@ fn is_agent(node: &Node) -> bool {
     ["claude", "codex", "conductor"].contains(&node.name.as_str()) || AGENT_MARKERS.iter().any(|m| node.cmd.contains(m))
 }
 
-/// Climbs from the process holding the port to the command that started it (`pnpm dev` over
-/// `next-server`), through package managers and the shell they run scripts in. It stops below a
-/// terminal, a coding agent, or a runner that also started other servers, so stopping one server
-/// never takes those with it.
 pub fn root_for(nodes: &HashMap<u32, Node>, kids: &HashMap<u32, Vec<u32>>, listener: u32, listeners: &HashSet<u32>) -> u32 {
     let own = std::process::id();
     let usable = |pid: u32| {

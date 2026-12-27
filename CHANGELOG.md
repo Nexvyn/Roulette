@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ---
 
+## [0.1.3] - 2026-12-27
+
+### Changed
+
+- The panel eases in when it opens, the running count rolls when it changes, and checkboxes, the pin star and the update bar fade in
+- Pinning or unpinning a server slides its row to the new place
+- The welcome screen uses the same black and white mark as the rest of the app
+- All packages are up to date
+
+### Fixed
+
+- Stopping a server shows "Stopping…" right away, and a message says so when the system refuses
+- A restarting server keeps its row in the list
+- Opening Clean up no longer makes the panel jump
+- The shortcut hints in the right-click menu stay readable on hover in light mode
+
+---
+
 ## [0.1.2] - 2026-10-27
 
 ### Added

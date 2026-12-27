@@ -30,6 +30,19 @@ pub enum RestartPlan {
     Process { port: u16, root: u32, launch: Launch },
 }
 
+pub enum StopTarget {
+    Container(String),
+    Process { root: u32, tree: Vec<u32> },
+}
+
+pub struct StopJob {
+    pub port: u16,
+    pub name: String,
+    pub target: StopTarget,
+}
+
+const STOP_FAILED: &str = "The system didn't let Roulette stop it.";
+
 const SNOOZE_MINUTES: u64 = 60;
 
 pub struct AppStore {
@@ -37,6 +50,7 @@ pub struct AppStore {
     settings: AppSettings,
     recently_killed: HashMap<u16, std::time::Instant>,
     restarting: HashMap<u16, (Instant, PortEntry)>,
+    stopping: HashMap<u16, PortEntry>,
     tunnels: HashMap<u16, TunnelInfo>,
     tunnel_stops: HashMap<u16, oneshot::Sender<()>>,
     monitor: Monitor,
@@ -56,6 +70,7 @@ impl AppStore {
             settings: settings::get_settings(),
             recently_killed: HashMap::new(),
             restarting: HashMap::new(),
+            stopping: HashMap::new(),
             tunnels: HashMap::new(),
             tunnel_stops: HashMap::new(),
             monitor: Monitor::new(),
@@ -103,6 +118,10 @@ impl AppStore {
             kept.status = "restarting".into();
             entries.push(kept);
         }
+        for (port, row) in &self.stopping {
+            entries.retain(|e| e.port != *port);
+            entries.push(row.clone());
+        }
         entries.sort_by_key(|e| e.port);
 
         let gone: Vec<u16> = self.tunnels.keys().copied().filter(|p| !entries.iter().any(|e| e.port == *p)).collect();
@@ -146,11 +165,13 @@ impl AppStore {
                             body: "They have been idle for a while or their folder is gone. Open Roulette and press Clean up.".into(),
                         }),
                         "auto" => {
-                            self.stop_many(&ports).await;
-                            alerts.push(Alert {
-                                title: if names.len() == 1 { format!("Stopped {}", names[0]) } else { format!("Stopped {} forgotten servers", names.len()) },
-                                body: format!("{} had been idle or their folder was gone.", names.join(", ")),
-                            });
+                            let stopped: Vec<String> = self.stop_many(&ports).await.into_iter().filter_map(|(name, r)| r.is_ok().then_some(name)).collect();
+                            if !stopped.is_empty() {
+                                alerts.push(Alert {
+                                    title: if stopped.len() == 1 { format!("Stopped {}", stopped[0]) } else { format!("Stopped {} forgotten servers", stopped.len()) },
+                                    body: format!("{} had been idle or their folder was gone.", stopped.join(", ")),
+                                });
+                            }
                         }
                         _ => {}
                     }
@@ -162,51 +183,90 @@ impl AppStore {
         }
     }
 
-    pub async fn kill_port(&mut self, port: u16, pid: u32) {
-        let target = self.state.entries.iter().find(|e| e.port == port);
-        let container = target.and_then(|e| e.container.as_ref()).map(|c| c.id.clone());
-        if container.is_none() && target.is_some_and(|e| e.is_docker()) {
-            self.state.last_error = Some(format!("Port {port} is held by Docker itself, not a container Roulette can see. Stop it from Docker."));
-            return;
+    pub fn begin_stop(&mut self, port: u16, pid: u32) -> Result<StopJob, String> {
+        if self.stopping.contains_key(&port) {
+            return Err("It is already stopping.".into());
         }
-        let root = target.map(|e| e.live.root_pid).filter(|r| *r > 0).unwrap_or(pid);
+        let row = self.state.entries.iter().find(|e| e.port == port).cloned().ok_or("That server is no longer running.")?;
+        let container = row.container.as_ref().map(|c| c.id.clone());
+        if container.is_none() && row.is_docker() {
+            let msg = format!("Port {port} is held by Docker itself, not a container Roulette can see. Stop it from Docker.");
+            self.state.last_error = Some(msg.clone());
+            return Err(msg);
+        }
+        let root = Some(row.live.root_pid).filter(|r| *r > 0).unwrap_or(pid);
+        let name = row.project_name.clone();
+        let target = match container {
+            Some(id) => StopTarget::Container(id),
+            None => StopTarget::Process { root, tree: self.monitor.tree(root) },
+        };
 
-        self.recently_killed.insert(port, std::time::Instant::now());
+        self.recently_killed.insert(port, Instant::now());
         self.restarting.remove(&port);
         self.end_tunnel(port);
-
         for entry in &mut self.state.entries {
             if entry.port == port { entry.status = "terminating".into(); }
         }
+        if let Some(row) = self.state.entries.iter().find(|e| e.port == port).cloned() {
+            self.stopping.insert(port, row);
+        }
+        Ok(StopJob { port, name, target })
+    }
 
-        let result = match &container {
-            Some(id) => crate::docker::stop(id).await,
-            None => stop_tree(root, self.monitor.tree(root)).await,
-        };
-        if let Err(e) = result {
-            self.recently_killed.remove(&port);
-            for entry in &mut self.state.entries {
-                if entry.port == port { entry.status = "error".into(); }
+    pub fn finish_stop(&mut self, job: &StopJob, result: Result<(), String>) -> Result<(), String> {
+        let port = job.port;
+        let removed = self.stopping.remove(&port);
+        match result {
+            Ok(()) => {
+                self.recently_killed.insert(port, Instant::now());
+                self.state.entries.retain(|e| e.port != port);
+                Ok(())
             }
-            self.state.last_error = Some(e);
-            return;
+            Err(e) => {
+                self.recently_killed.remove(&port);
+                let msg = format!("Couldn't stop {}. {e}", job.name);
+                if let Some(mut row) = removed {
+                    row.status = "error".into();
+                    self.state.entries.retain(|e| e.port != port);
+                    self.state.entries.push(row);
+                    self.state.entries.sort_by_key(|e| e.port);
+                }
+                for entry in &mut self.state.entries {
+                    if entry.port == port { entry.status = "error".into(); }
+                }
+                self.state.last_error = Some(msg.clone());
+                Err(msg)
+            }
         }
-
-        self.state.entries.retain(|e| e.port != port);
     }
 
-    pub async fn kill_all(&mut self) {
-        let ports: Vec<(u16, u32)> = self.state.entries.iter().filter(|e| !e.is_docker() && !e.live.protected).map(|e| (e.port, e.pid)).collect();
-        for (port, pid) in ports {
-            self.kill_port(port, pid).await;
-        }
+    pub async fn kill_port(&mut self, port: u16, pid: u32) -> Result<(), String> {
+        let job = self.begin_stop(port, pid)?;
+        let result = run_stop(&job).await;
+        self.finish_stop(&job, result)
     }
 
-    pub async fn stop_many(&mut self, ports: &[u16]) {
+    pub async fn kill_all(&mut self) -> Result<(), String> {
+        let ports: Vec<(u16, u32, String)> = self.state.entries.iter().filter(|e| !e.is_docker() && !e.live.protected).map(|e| (e.port, e.pid, e.project_name.clone())).collect();
+        let mut failed = vec![];
+        for (port, pid, name) in ports {
+            if let Err(e) = self.kill_port(port, pid).await {
+                failed.push((name, e));
+            }
+        }
+        failures_message(&failed).map_or(Ok(()), Err)
+    }
+
+    pub async fn stop_many(&mut self, ports: &[u16]) -> Vec<(String, Result<(), String>)> {
         let targets: Vec<(u16, u32)> = self.state.entries.iter().filter(|e| ports.contains(&e.port)).map(|e| (e.port, e.pid)).collect();
+        let mut outcomes = vec![];
         for (port, pid) in targets {
-            self.kill_port(port, pid).await;
+            let Ok(job) = self.begin_stop(port, pid) else { continue };
+            let result = run_stop(&job).await;
+            let outcome = self.finish_stop(&job, result);
+            outcomes.push((job.name.clone(), outcome));
         }
+        outcomes
     }
 
     pub fn snooze(&mut self, port: u16) {
@@ -349,8 +409,6 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// Stops a server and everything it started. Windows walks the tree itself; elsewhere every
-/// process gets SIGTERM, and whatever is still running a moment later gets SIGKILL.
 async fn stop_tree(root: u32, tree: Vec<u32>) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -359,7 +417,13 @@ async fn stop_tree(root: u32, tree: Vec<u32>) -> Result<(), String> {
         cmd.args(["/PID", &root.to_string(), "/T", "/F"]);
         cmd.creation_flags(0x08000000);
         cmd.output().await.map_err(|e| e.to_string())?;
-        Ok(())
+        for _ in 0..15 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if crate::procs::alive(&[root]).is_empty() {
+                return Ok(());
+            }
+        }
+        Err(STOP_FAILED.into())
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -373,10 +437,34 @@ async fn stop_tree(root: u32, tree: Vec<u32>) -> Result<(), String> {
             }
         }
         let left: Vec<String> = crate::procs::alive(&ids).iter().map(|p| p.to_string()).collect();
-        if !left.is_empty() {
-            let _ = Command::new("kill").arg("-KILL").args(&left).output().await;
+        if left.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let _ = Command::new("kill").arg("-KILL").args(&left).output().await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        if crate::procs::alive(&ids).is_empty() {
+            Ok(())
+        } else {
+            Err(STOP_FAILED.into())
+        }
+    }
+}
+
+pub async fn run_stop(job: &StopJob) -> Result<(), String> {
+    match &job.target {
+        StopTarget::Container(id) => crate::docker::stop(id).await,
+        StopTarget::Process { root, tree } => stop_tree(*root, tree.clone()).await,
+    }
+}
+
+pub fn failures_message(failed: &[(String, String)]) -> Option<String> {
+    match failed {
+        [] => None,
+        [(_, message)] => Some(message.clone()),
+        many => {
+            let names: Vec<&str> = many.iter().map(|(name, _)| name.as_str()).collect();
+            Some(format!("Couldn't stop {}. The system didn't let Roulette stop them.", names.join(", ")))
+        }
     }
 }
 
@@ -403,8 +491,6 @@ fn port_free(port: u16) -> bool {
     })
 }
 
-/// Runs the server's command again in its folder with its environment. There is no terminal to
-/// print to, so its output goes to a log file next to the settings.
 fn spawn(launch: &Launch, port: u16) -> Result<(), String> {
     use std::process::{Command, Stdio};
     let log = settings::log_path(port);
@@ -440,4 +526,107 @@ fn spawn(launch: &Launch, port: u16) -> Result<(), String> {
         let _ = child.wait();
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monitor::Live;
+
+    const FAKE_PID: u32 = 999_999;
+
+    fn entry(port: u16, name: &str) -> PortEntry {
+        PortEntry {
+            id: port.to_string(),
+            port,
+            pid: FAKE_PID,
+            process_name: "node".into(),
+            project_name: name.into(),
+            detected_project_name: name.into(),
+            branch: String::new(),
+            cwd: None,
+            git_root: None,
+            start_time: None,
+            uptime_seconds: None,
+            url: format!("http://localhost:{port}"),
+            status: "running".into(),
+            pinned: false,
+            tunnel: None,
+            container: None,
+            live: Live { root_pid: FAKE_PID, ..Default::default() },
+        }
+    }
+
+    fn store_with(entries: Vec<PortEntry>) -> AppStore {
+        let mut store = AppStore::new();
+        store.state.entries = entries;
+        store
+    }
+
+    fn status_of(store: &AppStore, port: u16) -> Option<String> {
+        store.state.entries.iter().find(|e| e.port == port).map(|e| e.status.clone())
+    }
+
+    #[test]
+    fn begin_stop_marks_the_row_terminating() {
+        let mut store = store_with(vec![entry(4101, "alpha")]);
+        let job = store.begin_stop(4101, FAKE_PID).ok().expect("job");
+        assert_eq!(job.port, 4101);
+        assert_eq!(job.name, "alpha");
+        assert_eq!(status_of(&store, 4101).as_deref(), Some("terminating"));
+    }
+
+    #[test]
+    fn second_stop_on_the_same_port_is_refused() {
+        let mut store = store_with(vec![entry(4102, "beta")]);
+        assert!(store.begin_stop(4102, FAKE_PID).is_ok());
+        match store.begin_stop(4102, FAKE_PID) {
+            Err(e) => assert_eq!(e, "It is already stopping."),
+            Ok(_) => panic!("second stop should fail"),
+        }
+    }
+
+    #[test]
+    fn failed_stop_leaves_the_row_in_error() {
+        let mut store = store_with(vec![entry(4103, "gamma")]);
+        let job = store.begin_stop(4103, FAKE_PID).ok().expect("job");
+        let outcome = store.finish_stop(&job, Err("The system didn't let Roulette stop it.".into()));
+        assert!(outcome.is_err());
+        assert!(outcome.unwrap_err().contains("Couldn't stop"));
+        assert_eq!(status_of(&store, 4103).as_deref(), Some("error"));
+    }
+
+    #[test]
+    fn successful_stop_removes_the_row() {
+        let mut store = store_with(vec![entry(4104, "delta")]);
+        let job = store.begin_stop(4104, FAKE_PID).ok().expect("job");
+        assert!(store.finish_stop(&job, Ok(())).is_ok());
+        assert!(status_of(&store, 4104).is_none());
+    }
+
+    #[test]
+    fn failure_messages_name_each_server() {
+        assert_eq!(failures_message(&[]), None);
+        let one = vec![("A".to_string(), "Couldn't stop A. The system didn't let Roulette stop it.".to_string())];
+        assert_eq!(failures_message(&one).as_deref(), Some("Couldn't stop A. The system didn't let Roulette stop it."));
+        let two = vec![("A".to_string(), "x".to_string()), ("B".to_string(), "y".to_string())];
+        assert_eq!(failures_message(&two).as_deref(), Some("Couldn't stop A, B. The system didn't let Roulette stop them."));
+    }
+
+    #[test]
+    fn stop_tree_stops_a_real_process() {
+        let spawned = if cfg!(windows) {
+            std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn()
+        } else {
+            std::process::Command::new("sleep").arg("30").spawn()
+        };
+        let mut child = spawned.expect("spawn helper process");
+        let pid = child.id();
+        let waiter = std::thread::spawn(move || child.wait());
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let result = runtime.block_on(stop_tree(pid, vec![pid]));
+        assert!(result.is_ok());
+        assert!(crate::procs::alive(&[pid]).is_empty());
+        let _ = waiter.join();
+    }
 }

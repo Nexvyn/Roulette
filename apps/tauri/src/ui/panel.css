@@ -1,4 +1,3 @@
-
 .sp-panel {
   --bg: #fbfbfd;
   --text: #1d1d1f;
@@ -24,8 +23,6 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  /* not capped at the window: the panel takes its natural height and the window follows it, so
-     anything that opens or closes inside animates the window too */
   overflow: hidden;
   border: 0.5px solid var(--border);
   border-radius: 13px;
@@ -120,7 +117,6 @@
   display: flex; height: 30px; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: var(--field);
   transition: box-shadow 150ms ease-out;
 }
-/* the focus ring is drawn inside the field: the body around it clips anything outside, which cut an outer ring */
 .sp-search:focus-within { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
 .sp-search input { min-width: 0; flex: 1; border: 0; outline: none; background: transparent; color: var(--text); font-size: 12.5px; }
 .sp-search input::placeholder { color: var(--ter); }
@@ -133,7 +129,7 @@
 .sp-list { position: relative; min-height: 60px; max-height: 360px; flex: 0 1 auto; overflow-y: auto; padding-bottom: 10px; scrollbar-width: none; }
 .sp-list::-webkit-scrollbar { display: none; }
 .sp-highlight { position: absolute; top: 0; right: 6px; left: 6px; border-radius: 9px; background: var(--sel); pointer-events: none; }
-.sp-section { padding: 12px 16px 4px; font-size: 11px; letter-spacing: 0.01em; color: var(--ter); }
+.sp-section { overflow: hidden; padding: 12px 16px 4px; font-size: 11px; letter-spacing: 0.01em; color: var(--ter); }
 .sp-nomatch { padding: 36px 24px; text-align: center; font-size: 12px; color: var(--ter); }
 .sp-row-wrap { overflow: hidden; }
 .sp-row {
@@ -145,7 +141,10 @@
 .sp-row-main { position: relative; min-width: 0; }
 .sp-row-title { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .sp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; letter-spacing: -0.012em; }
+.sp-pin-wrap { display: inline-flex; flex: none; }
 .sp-pin-star { flex: none; color: var(--star); }
+.sp-roll { position: relative; display: inline-block; overflow: hidden; vertical-align: top; font-variant-numeric: tabular-nums; }
+.sp-roll-digit { display: block; }
 .sp-rename {
   min-width: 0; flex: 1; height: 20px; padding: 0 5px; border: 0.5px solid var(--border); border-radius: 5px; outline: none;
   background: var(--field); color: var(--text); font-size: 13px !important;
@@ -160,7 +159,6 @@
 .sp-row-actions { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; gap: 1px; }
 .sp-row-actions.is-hidden { pointer-events: none; }
 
-/* the public-link line, and anything else that opens in place: grid rows 0fr → 1fr */
 .sp-expand { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 200ms var(--ease-out), opacity 200ms var(--ease-out); }
 .sp-expand.is-open { grid-template-rows: 1fr; opacity: 1; }
 .sp-expand-inner { min-height: 0; overflow: hidden; }
@@ -207,7 +205,7 @@
 .sp-menu-item:hover svg { opacity: 1; }
 .sp-menu-label { flex: 1; }
 .sp-menu-hint { font-size: 11px; color: var(--ter); }
-.sp-menu-item:hover .sp-menu-hint { color: rgba(255, 255, 255, 0.8); }
+.sp-menu-item:hover .sp-menu-hint { color: var(--sec); }
 .sp-sep { height: 1px; margin: 4px 8px; background: var(--line); }
 
 .sp-body { overflow: hidden; }
@@ -241,6 +239,17 @@
   .sp-panel *, .sp-panel { transition: none !important; animation: none !important; }
 }
 
+.sp-notice {
+  position: absolute; right: 8px; bottom: 8px; left: 8px; z-index: 25; display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 8px 8px 10px; border: 0.5px solid var(--border); border-radius: 10px; background: var(--menu); color: var(--text);
+}
+.sp-notice-icon { flex: none; margin-top: 1px; color: var(--red); }
+.sp-notice-text { min-width: 0; flex: 1; font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.sp-notice-close { display: grid; flex: none; width: 20px; height: 20px; place-items: center; border-radius: 6px; color: var(--ter) !important; transition: background-color 150ms ease-out, color 150ms ease-out; }
+@media (hover: hover) and (pointer: fine) {
+  .sp-notice-close:hover { background: var(--hover); color: var(--text) !important; }
+}
+
 .sp-sheet { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(0, 0, 0, 0.32); backdrop-filter: blur(6px); }
 .sp-sheet-card {
   display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; border: 0.5px solid var(--border); border-radius: 12px;
@@ -261,11 +270,9 @@
 }
 
 .sp-welcome { padding: 26px 22px 20px; }
-.sp-welcome-mark {
-  display: grid; width: 48px; height: 48px; place-items: center; border-radius: 13px; color: #fff;
-  background: linear-gradient(155deg, #3a82ff, #0b5cff 48%, #0046dc); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px -8px rgba(11, 92, 255, 0.6);
-}
-.sp-welcome-title { margin: 18px 0 0; font-size: 21px; font-weight: 500; line-height: 1.15; letter-spacing: -0.022em; }
+.sp-welcome-mark { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 13px; background: var(--accent); color: var(--accent-fg); }
+.sp-welcome-mark .sp-spark { color: var(--accent-fg); }
+.sp-welcome-title { margin: 18px 0 0; font-size: 21px; font-weight: 400; line-height: 1.15; letter-spacing: -0.022em; }
 .sp-welcome-sub { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--sec); }
 .sp-welcome-list { display: flex; flex-direction: column; gap: 14px; margin: 22px 0 0; padding: 0; list-style: none; }
 .sp-welcome-point { display: flex; align-items: flex-start; gap: 11px; }
@@ -298,6 +305,10 @@
   transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
 }
 .sp-check.is-on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+.sp-tick { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 150ms ease-out; }
+.sp-check.is-on .sp-tick { stroke-dashoffset: 0; }
+.sp-lead { display: grid; width: 22px; height: 22px; flex: none; place-items: center; }
+.sp-lead > * { display: grid; grid-area: 1 / 1; place-items: center; }
 .sp-cleanbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 0.5px solid var(--line); }
 .sp-cleanbar .sp-text-btn { margin-right: 0; }
 .sp-danger-btn {

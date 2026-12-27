@@ -506,7 +506,7 @@ fn new_hidden_cmd(program: &str, args: &[&str]) -> Command {
     cmd.args(args);
     #[cfg(target_os = "windows")]
     {
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        cmd.creation_flags(0x08000000);
     }
     cmd
 }
@@ -514,7 +514,6 @@ fn new_hidden_cmd(program: &str, args: &[&str]) -> Command {
 fn now_iso() -> String {
     let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let secs = d.as_secs();
-    // unix seconds; the panel never displays it
     format!("{}", secs)
 }
 

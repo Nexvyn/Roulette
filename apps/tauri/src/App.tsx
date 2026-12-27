@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Panel, type Backend } from "./ui/Panel";
@@ -7,6 +7,32 @@ import { useWindowFit } from "./ui/windowFit";
 import type { AppSettings, ScanState, UpdateInfo } from "./ui/types";
 
 const initialState: ScanState = { entries: [], isScanning: true, lastError: null, diagnostics: null };
+
+function usePanelOpen(panelRef: RefObject<HTMLDivElement | null>, atBottom: boolean) {
+  const blurred = useRef(false);
+  useEffect(() => {
+    const onBlur = () => {
+      blurred.current = true;
+    };
+    const onFocus = () => {
+      if (!blurred.current) return;
+      blurred.current = false;
+      const el = panelRef.current;
+      if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const from = atBottom ? 6 : -6;
+      el.animate([{ opacity: 0, transform: `translateY(${from}px)` }, { opacity: 1, transform: "translateY(0px)" }], {
+        duration: 160,
+        easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+      });
+    };
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [panelRef, atBottom]);
+}
 
 export function App() {
   const [state, setState] = useState<ScanState>(initialState);
@@ -30,6 +56,7 @@ export function App() {
 
   const resize = useCallback((h: number) => void invoke("resize_window", { height: h }).catch(() => undefined), []);
   const atBottom = useWindowFit(panelRef, settings?.hasCompletedOnboarding ? resize : null, [resize, settings?.hasCompletedOnboarding]);
+  usePanelOpen(panelRef, atBottom);
 
   const readySent = useRef(false);
   const loaded = settings !== null && (!state.isScanning || state.entries.length > 0);
@@ -52,8 +79,8 @@ export function App() {
     const patch = (p: Partial<AppSettings>) => invoke<AppSettings>("update_settings", { patch: p }).then(setSettings).catch(console.error);
     return {
       scan: () => void invoke("scan_now"),
-      kill: (port, pid) => void invoke("kill_port", { port, pid }),
-      stopMany: (ports) => void invoke("stop_ports", { ports }),
+      kill: (port, pid) => invoke<void>("kill_port", { port, pid }),
+      stopMany: (ports) => invoke<void>("stop_ports", { ports }),
       restart: (port) => invoke<void>("restart_port", { port }),
       snooze: (port) => void invoke("snooze_port", { port }),
       openLink: (url) => void invoke("open_link", { url }).catch(console.error),

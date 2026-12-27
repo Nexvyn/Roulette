@@ -70,8 +70,6 @@ enum Outcome {
     Failed(String),
 }
 
-/// An app opened from the Dock or Finder gets a bare PATH that leaves out Homebrew, so a cloudflared
-/// installed with `brew install` would be reported as missing. Adds the usual places.
 fn search_path() -> std::ffi::OsString {
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -115,8 +113,6 @@ async fn run(app: &AppHandle, store: &Arc<Mutex<AppStore>>, port: u16, mut stop_
         return Outcome::Failed("Could not read cloudflared output.".into());
     };
 
-    // cloudflared logs to stderr. The URL is printed before the edge connection is up, so the link only
-    // counts as live once a connection is registered (opening it earlier fails to resolve).
     let mut lines = BufReader::new(stderr).lines();
     let mut url: Option<String> = None;
     let mut registered = false;
@@ -164,9 +160,6 @@ async fn run(app: &AppHandle, store: &Arc<Mutex<AppStore>>, port: u16, mut stop_
     }
 }
 
-/// A new trycloudflare.com name takes a while to appear in DNS. Opening the link before then fails,
-/// and the computer's own resolver then caches "not found" for minutes. So the link is only shown once
-/// Cloudflare's public resolver (1.1.1.1) answers for it, which keeps the local cache out of it.
 async fn wait_for_dns(url: &str) {
     let Some(host) = url.strip_prefix("https://").map(|h| h.trim_end_matches('/').to_string()) else { return };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -197,12 +190,12 @@ async fn resolves(host: &str) -> bool {
 fn dns_query(host: &str, id: u16) -> Vec<u8> {
     let mut q = Vec::with_capacity(32 + host.len());
     q.extend_from_slice(&id.to_be_bytes());
-    q.extend_from_slice(&[0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]); // recursion desired, one question
+    q.extend_from_slice(&[0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]);
     for label in host.split('.') {
         q.push(label.len() as u8);
         q.extend_from_slice(label.as_bytes());
     }
-    q.extend_from_slice(&[0, 0, 1, 0, 1]); // end of name, type A, class IN
+    q.extend_from_slice(&[0, 0, 1, 0, 1]);
     q
 }
 
@@ -220,7 +213,6 @@ fn find_url(line: &str) -> Option<String> {
         .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '/' | '.' | '-'))
         .collect();
     let host = url.strip_prefix("https://")?;
-    // The API host shows up in error logs; only the generated subdomain is a share link.
     (host.ends_with(".trycloudflare.com") && host != "api.trycloudflare.com").then_some(url)
 }
 
@@ -240,9 +232,9 @@ mod tests {
         assert_eq!(&q[..4], &[0, 7, 0x01, 0x00]);
         assert_eq!(&q[12..15], &[2, b'a', b'b']);
         let mut reply = q.clone();
-        reply[2] = 0x81; reply[3] = 0x80; reply[7] = 2; // response, no error, two answers
+        reply[2] = 0x81; reply[3] = 0x80; reply[7] = 2;
         assert_eq!(super::answer_count(&reply, 7), 2);
-        reply[3] = 0x83; // NXDOMAIN
+        reply[3] = 0x83;
         assert_eq!(super::answer_count(&reply, 7), 0);
         assert_eq!(super::answer_count(&reply, 8), 0);
     }

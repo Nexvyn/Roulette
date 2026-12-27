@@ -21,7 +21,6 @@ struct Entry {
 static CACHE: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
 const FRESH: Duration = Duration::from_secs(300);
 
-/// The branch's pull request as last seen, looking it up again in the background when it's stale.
 pub fn lookup(root: &str, branch: &str) -> Option<PullRequest> {
     if branch.is_empty() || branch == "HEAD" {
         return None;

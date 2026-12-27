@@ -53,26 +53,68 @@ async fn scan_now(store: State<'_, SharedStore>, app: AppHandle) -> Result<(), S
 
 #[tauri::command]
 async fn kill_port(store: State<'_, SharedStore>, app: AppHandle, port: u16, pid: u32) -> Result<(), String> {
+    let job = {
+        let mut s = store.lock().await;
+        let job = s.begin_stop(port, pid);
+        emit_state(&app, &mut s);
+        job?
+    };
+    let result = store::run_stop(&job).await;
     let mut s = store.lock().await;
-    s.kill_port(port, pid).await;
+    let outcome = s.finish_stop(&job, result);
     emit_state(&app, &mut s);
-    Ok(())
+    outcome
 }
 
 #[tauri::command]
 async fn kill_all(store: State<'_, SharedStore>, app: AppHandle) -> Result<(), String> {
     let mut s = store.lock().await;
-    s.kill_all().await;
+    let result = s.kill_all().await;
     emit_state(&app, &mut s);
-    Ok(())
+    result
 }
 
 #[tauri::command]
 async fn stop_ports(store: State<'_, SharedStore>, app: AppHandle, ports: Vec<u16>) -> Result<(), String> {
+    let mut failed: Vec<(String, String)> = vec![];
+    let mut jobs = vec![];
+    {
+        let mut s = store.lock().await;
+        for port in ports {
+            let Some((pid, name)) = s.get_state().entries.iter().find(|e| e.port == port).map(|e| (e.pid, e.project_name.clone())) else { continue };
+            match s.begin_stop(port, pid) {
+                Ok(job) => jobs.push(job),
+                Err(e) => failed.push((name, e)),
+            }
+        }
+        emit_state(&app, &mut s);
+    }
+    let handles: Vec<_> = jobs
+        .into_iter()
+        .map(|job| {
+            tauri::async_runtime::spawn(async move {
+                let result = store::run_stop(&job).await;
+                (job, result)
+            })
+        })
+        .collect();
+    let mut done = vec![];
+    for handle in handles {
+        if let Ok(pair) = handle.await {
+            done.push(pair);
+        }
+    }
     let mut s = store.lock().await;
-    s.stop_many(&ports).await;
+    for (job, result) in done {
+        if let Err(e) = s.finish_stop(&job, result) {
+            failed.push((job.name.clone(), e));
+        }
+    }
     emit_state(&app, &mut s);
-    Ok(())
+    match store::failures_message(&failed) {
+        Some(message) => Err(message),
+        None => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -306,8 +348,6 @@ async fn quit_app(store: State<'_, SharedStore>, app: AppHandle) -> Result<(), S
     Ok(())
 }
 
-/// Signals every tunnel to stop and gives the tasks a moment to kill cloudflared before exiting,
-/// so no public URL is left running.
 async fn quit(app: AppHandle, store: SharedStore) {
     store.lock().await.stop_all_tunnels();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -337,7 +377,6 @@ fn emit_state(app: &AppHandle, store: &mut AppStore) {
 
 static TRAY_ALERT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The tray icon, with an amber dot in the corner while a server is using too much memory.
 fn tray_icon(alert: bool) -> Image<'static> {
     let icon = Image::from_bytes(include_bytes!("../icons/icon.png")).expect("bundled tray icon");
     if !alert {
@@ -364,7 +403,6 @@ fn tray_icon(alert: bool) -> Image<'static> {
     Image::new_owned(rgba, w as u32, h as u32)
 }
 
-/// The global shortcut opens the panel where the tray click last put it.
 fn toggle_from_shortcut(window: &WebviewWindow) {
     if window.is_visible().unwrap_or(false) {
         let _ = window.hide();
@@ -383,7 +421,6 @@ fn sync_show_label(window: &WebviewWindow) {
     }
 }
 
-// Written natively: the page's navigator.clipboard silently fails whenever the window isn't focused.
 fn set_clipboard(app: &AppHandle, text: &str) -> Result<(), String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
     app.clipboard().write_text(text.to_string()).map_err(|e| e.to_string())
@@ -465,9 +502,6 @@ fn position_near_tray(window: &WebviewWindow) {
     place_near_tray(window, (size.width as i32, size.height as i32));
 }
 
-/// Puts a window of `size` (physical pixels) next to the tray. When the size changes too, the move
-/// and the resize land together, so a window hanging above a bottom taskbar never shows a frame
-/// where it has grown downward before moving up.
 fn place_near_tray(window: &WebviewWindow, size: (i32, i32)) {
     let anchor = LAST_ANCHOR.lock().ok().and_then(|a| *a);
     let monitor = anchor
@@ -537,8 +571,6 @@ extern "system" {
     fn SetWindowPos(hwnd: isize, insert_after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
 }
 
-/// Moves and resizes in one step. Windows has a native call for it; elsewhere the window hangs from
-/// the top edge (macOS menu bar, most Linux panels), where resizing keeps the top in place anyway.
 fn set_bounds(window: &WebviewWindow, x: i32, y: i32, (w, h): (i32, i32)) {
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = window.hwnd() {
@@ -634,8 +666,6 @@ async fn resize_window(window: WebviewWindow, height: f64) -> Result<(), String>
         return window.set_size(tauri::LogicalSize::new(340.0, h)).map_err(|e| e.to_string());
     }
     let scale = window.scale_factor().unwrap_or(1.0);
-    // `height` is the content height; the native move-and-resize works in outer size, which on
-    // Windows includes an invisible border, so add whatever the window has around its content.
     let (outer, inner) = (window.outer_size().map_err(|e| e.to_string())?, window.inner_size().map_err(|e| e.to_string())?);
     let extra = (outer.width as i32 - inner.width as i32, outer.height as i32 - inner.height as i32);
     place_near_tray(&window, ((340.0 * scale).round() as i32 + extra.0, (h * scale).round() as i32 + extra.1));

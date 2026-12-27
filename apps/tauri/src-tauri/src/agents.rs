@@ -42,7 +42,6 @@ pub fn resolve(claude_id: Option<String>, cwd: Option<&str>) -> Option<AgentSess
     }
     let home = dirs::home_dir()?;
     let mut dir = PathBuf::from(cwd?);
-    // A session started in the home folder or above would claim every server.
     while dir.starts_with(&home) && dir != home {
         if let Some(s) = cache.codex.get(&key(&dir)) {
             return Some(s.clone());

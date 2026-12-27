@@ -1,7 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-/* Squircle (continuous-corner) path, the curve Figma draws with "corner smoothing".
-   `r` is the corner radius, `s` the smoothing 0..1 (0.6 matches iOS). */
 export function squirclePath(w: number, h: number, r: number, s = 0.6) {
   const budget = Math.min(w, h) / 2;
   r = Math.min(r, budget);
@@ -55,8 +53,6 @@ export function useSquircle<T extends HTMLElement>(radius: number, smoothing = 0
   return { ref, style };
 }
 
-/* A box with squircle corners. Clip paths also cut off borders and shadows, so a hairline edge
-   is drawn back on with an SVG stroke (`edge`); a shadow goes on a separate layer behind it. */
 export function Squircle({
   radius,
   smoothing = 0.8,
@@ -95,7 +91,6 @@ export function Squircle({
       {children}
       {edge && d ? (
         <svg aria-hidden className="sp-squircle-edge" width={size!.w} height={size!.h}>
-          {/* half of a 1px stroke sits outside the clip, leaving a 0.5px hairline */}
           <path d={d} fill="none" stroke={edge} strokeWidth={1} />
         </svg>
       ) : null}
